@@ -34,6 +34,8 @@ public class LiveAdCardService {
         card.setTitle(quote.getTitle());
         card.setNearestLandmark(quote.getNearestLandmark());
         card.setTown(quote.getTown());
+        card.setLatitude(quote.isPropertyLocationConsent() ? quote.getLatitude() : null);
+        card.setLongitude(quote.isPropertyLocationConsent() ? quote.getLongitude() : null);
         card.setPrice(quote.getPrice());
         card.setSlug(advertisement.getSlug());
         card.setQuoteRef(quote.getId().toString());

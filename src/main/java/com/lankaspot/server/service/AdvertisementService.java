@@ -6,6 +6,7 @@ import com.lankaspot.server.dto.common.ContactDTO;
 import com.lankaspot.server.dto.common.FeatureDefDTO;
 import com.lankaspot.server.dto.common.MediaDefDTO;
 import com.lankaspot.server.dto.common.QuoteDTO;
+import com.lankaspot.server.dto.listings.FullAdvertisementQuoteDTO;
 import com.lankaspot.server.dto.listings.GetFullAdvertisement;
 import com.lankaspot.server.enums.ContactStatus;
 import com.lankaspot.server.enums.EntityMappingType;
@@ -33,6 +34,7 @@ public class AdvertisementService {
     private final AdPolicyRepository adPolicyRepository;
     private final ContactRepository contactRepository;
     private final UserRepository userRepository;
+    private final AdQuoteTierRepository adQuoteTierRepository;
 
 
     @Transactional(readOnly = true)
@@ -239,7 +241,7 @@ public class AdvertisementService {
         List<FeatureDefDTO> featureDefDTOs = getAllFeaturesByQuoteId(quoteId);
 
         return new GetFullAdvertisement(
-                quoteDTO,
+                FullAdvertisementQuoteDTO.from(quoteDTO),
                 featureDefDTOs,
                 mediaDefDTOs
         );
@@ -262,6 +264,14 @@ public class AdvertisementService {
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Quote not found for the given ID"
                 ));
+    }
+
+    public Boolean isAdTopAdEligible(UUID advertisementRef) {
+        Advertisement advertisement = advertisementRepository.findByAdvertisementRef(advertisementRef)
+                .orElseThrow(() -> new AdvertisementNotFoundException(advertisementRef.toString()));
+
+        List<String> tierNames = adQuoteTierRepository.findTierNamesByAdvertisementRef(advertisementRef);
+        return tierNames.stream().anyMatch("TOP_AD"::equals);
     }
 
 }

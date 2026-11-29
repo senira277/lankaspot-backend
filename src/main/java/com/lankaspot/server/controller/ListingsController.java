@@ -4,9 +4,11 @@ import com.lankaspot.server.dto.analytics.EngagementStartResponse;
 import com.lankaspot.server.dto.listings.GetAllContactsOfListing;
 import com.lankaspot.server.dto.listings.GetAllListingsResponse;
 import com.lankaspot.server.dto.listings.GetFullAdvertisement;
+import com.lankaspot.server.dto.location.GeoapifyGeocodingResponse;
 import com.lankaspot.server.response.LankaspotResponse;
 import com.lankaspot.server.service.AnalyticsIngestionService;
 import com.lankaspot.server.service.ListingsService;
+import com.lankaspot.server.service.geocoding.GeocodingService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -20,7 +22,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
-import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -28,23 +29,32 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ListingsController {
     private final ListingsService listingsService;
+    private final GeocodingService geocodingService;
+
+
     @GetMapping("/getAllListings")
     public LankaspotResponse<GetAllListingsResponse> getAllListings(
             @RequestParam(required = false) Long functionalGroupId,
             @RequestParam(required = false) Long categoryId,
-            @RequestParam(required = false) Long cityId,
-            @RequestParam(required = false) Long districtId,
+            @RequestParam(required = false) BigDecimal lat,
+            @RequestParam(required = false) BigDecimal lon,
+            @RequestParam(required = false) BigDecimal distance,
             @RequestParam(required = false) BigDecimal minPrice,
             @RequestParam(required = false) BigDecimal maxPrice,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
         return LankaspotResponse.success(listingsService.getAllListings(
-                functionalGroupId, categoryId, cityId, districtId, minPrice, maxPrice, page, size));
+                functionalGroupId, categoryId, lat, lon, distance, minPrice, maxPrice, page, size));
     }
 
     @GetMapping("/{advertisementRef}")
-    public ResponseEntity<LankaspotResponse<GetFullAdvertisement>> getFullAdvertisement(@PathVariable UUID advertisementRef,Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
-        return ResponseEntity.ok(listingsService.getFullAdvertisement(advertisementRef, authentication, request, response));
+    public ResponseEntity<LankaspotResponse<GetFullAdvertisement>> getFullAdvertisement(
+            @PathVariable UUID advertisementRef,
+            Authentication authentication,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        return ResponseEntity.ok(listingsService.getFullAdvertisement(
+                advertisementRef, authentication, request, response));
     }
 
     @PostMapping("/{advertisementRef}/contact")
@@ -80,5 +90,10 @@ public class ListingsController {
                                                                         HttpServletRequest request,
                                                                         HttpServletResponse response) {
         return ResponseEntity.ok(listingsService.completeAdEngagement(advertisementRef, sessionId, authentication, request, response));
+    }
+
+    @PostMapping("/autocomplete")
+    public ResponseEntity<LankaspotResponse<GeoapifyGeocodingResponse>> autocomplete(@RequestParam String text) {
+        return ResponseEntity.ok(geocodingService.autocomplete(text));
     }
 }

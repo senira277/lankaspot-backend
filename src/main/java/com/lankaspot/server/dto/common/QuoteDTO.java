@@ -49,4 +49,3 @@ public record QuoteDTO(
     ReviewerApprovalStatus reviewerApprovalStatus
 
 ){}
-

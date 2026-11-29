@@ -1,6 +1,7 @@
 package com.lankaspot.server.service;
 
 import com.lankaspot.server.enums.LiveTopAdStatus;
+import com.lankaspot.server.model.AdQuote;
 import com.lankaspot.server.model.Advertisement;
 import com.lankaspot.server.model.Category;
 import com.lankaspot.server.model.LiveTopAd;
@@ -25,10 +26,17 @@ public class TopAdService {
     private final LiveTopAdRepository liveTopAdRepository;
     private final PropertyService propertyService;
     private final CacheInvalidationProducer cacheInvalidationProducer;
+    private final AdvertisementService advertisementService;
 
 
 
     public void createLiveTopAd(Advertisement advertisement) {
+
+        //check if the advertisement has tier TOP_AD
+        if (!advertisementService.isAdTopAdEligible(advertisement.getAdvertisementRef())) {
+            throw new IllegalStateException("Advertisement is not eligible for top ad");
+        }
+
         LiveTopAd existing = liveTopAdRepository
                 .findByAdvertisement_AdvertisementRefAndStatus(
                         advertisement.getAdvertisementRef(), LiveTopAdStatus.ACTIVE)
@@ -46,6 +54,15 @@ public class TopAdService {
         liveTopAd.setStatus(LiveTopAdStatus.ACTIVE);
         liveTopAd.setExpireAt(LocalDateTime.now().plusDays(propertyService.getValue("TOP_AD_DURATION_DAYS") != null ? Long.parseLong(propertyService.getValue("TOP_AD_DURATION_DAYS")) : 7));
 
+        // Set latitude and longitude from the advertisement
+        AdQuote adQuote = advertisementService.getQuoteByAdvertisementRef(advertisement.getAdvertisementRef());
+
+        //check if adquote has consent for location
+        if (adQuote != null && adQuote.isPropertyLocationConsent() && adQuote.getLatitude() != null && adQuote.getLongitude() != null) {
+            liveTopAd.setLatitude(adQuote.getLatitude());
+            liveTopAd.setLongitude(adQuote.getLongitude());
+        }
+        log.info("Successfully Set location for LiveTopAd: {}", liveTopAd.getId());
         liveTopAdRepository.save(liveTopAd);
         publishTopAdCacheEvent(advertisement, CacheInvalidationEventType.TOP_AD_UPDATED);
         log.info("Created LiveTopAd for Advertisement ID: {}", advertisement.getId());

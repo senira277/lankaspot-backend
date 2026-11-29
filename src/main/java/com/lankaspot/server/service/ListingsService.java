@@ -11,6 +11,7 @@ import com.lankaspot.server.dto.listings.*;
 import com.lankaspot.server.model.LiveAdCard;
 import com.lankaspot.server.model.LiveTopAd;
 import com.lankaspot.server.enums.LiveTopAdStatus;
+import com.lankaspot.server.exception.BadRequestException;
 import com.lankaspot.server.repository.LiveAdCardRepository;
 import com.lankaspot.server.repository.LiveTopAdRepository;
 import com.lankaspot.server.response.LankaspotResponse;
@@ -24,6 +25,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
@@ -39,7 +41,7 @@ public class ListingsService {
     }
 
     public static final String LISTING_VERSION_KEY = "lankaspot:public:listings:version";
-    private static final String LISTING_KEY = "lankaspot:public:listings:v%s:%s";
+    private static final String LISTING_KEY = "lankaspot:public:listings:v4:%s:%s";
     private static final String FEATURE_KEY = "lankaspot:ad:features:v2:%s";
     private static final String TIER_KEY = "lankaspot:ad:tiers:%s";
     private static final String TOP_AD_ALL_KEY = "lankaspot:top-ads:all";
@@ -56,30 +58,41 @@ public class ListingsService {
     private final AnalyticsIngestionService analyticsIngestionService;
 
     public GetAllListingsResponse getAllListings() {
-        return getAllListings(null, null, null, null, null, null, 0, 20);
+        return getAllListings(null, null, null, null, BigDecimal.valueOf(5), null, null, 0, 20);
     }
 
 
     public GetAllListingsResponse getAllListings(
             Long functionalGroupId,
             Long categoryId,
-            Long cityId,
-            Long districtId,
+            BigDecimal lat,
+            BigDecimal lon,
+            BigDecimal distance,
             BigDecimal minPrice,
             BigDecimal maxPrice,
             int page,
             int size
     ) {
+        //get distance from property service if not provided
+        if (distance == null) {
+            distance = new BigDecimal(propertyService.getValue("DISTANCE_FROM_TARGET_DEFAULT_MAX"));
+        }
+
+        validateTargetLocation(lat, lon);
+        if (distance.signum() < 0) {
+            throw new BadRequestException("INVALID_LISTING_DISTANCE", "Distance must be zero or greater");
+        }
+
         log.info(
-                "getAllListings(functionalGroupId={}, categoryId={}, cityId={}, districtId={}, minPrice={}, maxPrice={}, page={}, size={})",
-                functionalGroupId, categoryId, cityId, districtId, minPrice, maxPrice, page, size
+                "getAllListings(functionalGroupId={}, categoryId={}, lat={}, lon={}, distance={}, minPrice={}, maxPrice={}, page={}, size={})",
+                functionalGroupId, categoryId, lat, lon, distance, minPrice, maxPrice, page, size
         );
 
         page = Math.max(page, 0);
         size = Math.min(Math.max(size, 1), 100);
 
         String filterHash = hash(
-                canonical(functionalGroupId, categoryId, cityId, districtId, minPrice, maxPrice, page, size)
+                canonical(functionalGroupId, categoryId, lat, lon, distance, minPrice, maxPrice, page, size)
         );
 
         long version = currentVersion();
@@ -90,12 +103,94 @@ public class ListingsService {
             return cached;
         }
 
+        if (lat != null) {
+            liveAdCardRepository.backfillConsentedCoordinates();
+            LocalDateTime now = LocalDateTime.now();
+            List<LiveTopAd> nearbyTopAds = nearbyTopAds(categoryId, lat, lon, distance, now);
+            List<UUID> nearbyTopIds = nearbyTopAds.stream()
+                    .map(topAd -> topAd.getAdvertisement().getAdvertisementRef())
+                    .toList();
+            List<LiveAdCard> topCards = nearbyTopIds.isEmpty()
+                    ? List.of()
+                    : liveAdCardRepository.findForTopAds(
+                            nearbyTopIds, functionalGroupId, categoryId, null, null,
+                            minPrice, maxPrice, now);
+            Map<UUID, LiveAdCard> topCardById = topCards.stream()
+                    .collect(Collectors.toMap(LiveAdCard::getAdvertisementId, card -> card));
+            Map<UUID, LiveTopAd> topAdById = nearbyTopAds.stream()
+                    .collect(Collectors.toMap(
+                            topAd -> topAd.getAdvertisement().getAdvertisementRef(), topAd -> topAd));
+            int maxTopAdsPerCategory = maxActiveTopAdsPerCategory();
+            Map<Long, Integer> includedTopAdsPerCategory = new HashMap<>();
+            List<LiveAdCard> orderedTopCards = new ArrayList<>();
+            for (LiveTopAd topAd : nearbyTopAds) {
+                UUID advertisementId = topAd.getAdvertisement().getAdvertisementRef();
+                LiveAdCard card = topCardById.get(advertisementId);
+                if (card == null) {
+                    continue;
+                }
+                Long topAdCategoryId = topAd.getCategory().getId();
+                int included = includedTopAdsPerCategory.getOrDefault(topAdCategoryId, 0);
+                if (included < maxTopAdsPerCategory) {
+                    orderedTopCards.add(card);
+                    includedTopAdsPerCategory.put(topAdCategoryId, included + 1);
+                }
+            }
+            List<UUID> excludedTopIds = orderedTopCards.stream()
+                    .map(LiveAdCard::getAdvertisementId)
+                    .toList();
+
+            int offset = page * size;
+            int topSkip = Math.min(offset, orderedTopCards.size());
+            int topEnd = Math.min(topSkip + size, orderedTopCards.size());
+            List<LiveAdCard> pageTopCards = orderedTopCards.subList(topSkip, topEnd);
+            int remaining = size - pageTopCards.size();
+            int normalOffset = offset >= orderedTopCards.size()
+                    ? offset - orderedTopCards.size()
+                    : 0;
+            Collection<UUID> excludedIds = excludedTopIds.isEmpty()
+                    ? List.of(new UUID(0L, 0L))
+                    : excludedTopIds;
+            Page<LiveAdCard> locationPage = liveAdCardRepository.searchByLocation(
+                    functionalGroupId, categoryId, minPrice, maxPrice, excludedIds,
+                    lat, lon, distance, now,
+                    PageRequest.of(normalOffset, remaining == 0 ? 1 : remaining));
+            List<LiveAdCard> pageCards = new ArrayList<>(pageTopCards);
+            if (remaining > 0) {
+                pageCards.addAll(locationPage.getContent());
+            }
+            Map<UUID, List<ListingFeatureDTO>> features = featuresFor(pageCards);
+            Map<UUID, List<TierDTO>> tiers = tiersFor(pageCards);
+            ListingSummaryDTO[] listings = pageCards.stream()
+                    .map(card -> toListing(
+                            card,
+                            features.getOrDefault(card.getAdvertisementId(), List.of()),
+                            tiers.getOrDefault(card.getAdvertisementId(), List.of()).stream()
+                                    .filter(tier -> SENDABLE_TIERS.contains(tier.code()))
+                                    .toList(),
+                            topAdById.containsKey(card.getAdvertisementId())
+                                    ? distanceFromTarget(
+                                            topAdById.get(card.getAdvertisementId()).getLatitude(),
+                                            topAdById.get(card.getAdvertisementId()).getLongitude(),
+                                            lat, lon)
+                                    : distanceFromTarget(card.getLatitude(), card.getLongitude(), lat, lon)))
+                    .toArray(ListingSummaryDTO[]::new);
+            long totalElements = orderedTopCards.size() + locationPage.getTotalElements();
+            int totalPages = (int) ((totalElements + size - 1) / size);
+            GetAllListingsResponse result = new GetAllListingsResponse(
+                    listings, totalElements, totalPages, page, size);
+            if (currentVersion() == version) {
+                write(key, result, listings.length == 0 ? EMPTY_LISTING_TTL : LISTING_TTL);
+            }
+            return result;
+        }
+
         LocalDateTime now = LocalDateTime.now();
         List<UUID> topIds = topAdIds(categoryId);
         List<LiveAdCard> topCards = topIds.isEmpty()
                 ? List.of()
                 : liveAdCardRepository.findForTopAds(
-                        topIds, functionalGroupId, categoryId, cityId, districtId,
+                        topIds, functionalGroupId, categoryId, null, null,
                         minPrice, maxPrice, now);
         Map<UUID, LiveAdCard> topCardById = topCards.stream()
                 .collect(Collectors.toMap(LiveAdCard::getAdvertisementId, card -> card));
@@ -118,11 +213,11 @@ public class ListingsService {
 
         Page<LiveAdCard> normalCards = excludedTopIds.isEmpty()
                 ? liveAdCardRepository.search(
-                        functionalGroupId, categoryId, cityId, districtId, minPrice, maxPrice, now,
+                        functionalGroupId, categoryId, null, null, minPrice, maxPrice, now,
                         PageRequest.of(normalOffset, remaining == 0 ? 1 : remaining))
                 : liveAdCardRepository.searchExcluding(
                         excludedTopIds,
-                        functionalGroupId, categoryId, cityId, districtId, minPrice, maxPrice, now,
+                        functionalGroupId, categoryId, null, null, minPrice, maxPrice, now,
                         PageRequest.of(normalOffset, remaining == 0 ? 1 : remaining));
 
         List<LiveAdCard> pageCards = new ArrayList<>(pageTopCards);
@@ -159,10 +254,36 @@ public class ListingsService {
         return result;
     }
 
-    public LankaspotResponse<GetFullAdvertisement> getFullAdvertisement(UUID advertisementRef, Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
-        log.info("getFullAdvertisement(advertisementRef={})", advertisementRef);
-        GetFullAdvertisement advertisement = advertisementService.getFullAdvertisementWithoutContact(advertisementRef.toString());
-        //analytics
+    private List<LiveTopAd> nearbyTopAds(
+            Long categoryId,
+            BigDecimal lat,
+            BigDecimal lon,
+            BigDecimal distance,
+            LocalDateTime now) {
+        List<LiveTopAd> nearbyTopAds = new ArrayList<>();
+
+        for (LiveTopAd topAd : liveTopAdRepository.findActiveForListings(LiveTopAdStatus.ACTIVE, now)) {
+            Long topAdCategoryId = topAd.getCategory().getId();
+            BigDecimal distanceFromTarget = distanceFromTarget(
+                    topAd.getLatitude(), topAd.getLongitude(), lat, lon);
+            if ((categoryId != null && !Objects.equals(categoryId, topAdCategoryId))
+                    || distanceFromTarget == null
+                    || distanceFromTarget.compareTo(distance) > 0) {
+                continue;
+            }
+            nearbyTopAds.add(topAd);
+        }
+        return nearbyTopAds;
+    }
+
+    public LankaspotResponse<GetFullAdvertisement> getFullAdvertisement(
+            UUID advertisementRef,
+            Authentication authentication,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+            log.info("getFullAdvertisement(advertisementRef={})", advertisementRef);
+            GetFullAdvertisement advertisement = advertisementService.getFullAdvertisementWithoutContact(advertisementRef.toString());
+            //analytics
         analyticsIngestionService.recordView(advertisementRef, authentication, request, response);
         return LankaspotResponse.success(advertisement, "Full advertisement retrieved");
     }
@@ -491,13 +612,52 @@ public class ListingsService {
     }
 
     private ListingSummaryDTO toListing(LiveAdCard c, List<ListingFeatureDTO> features, List<TierDTO> tiers) {
+        return toListing(c, features, tiers, null);
+    }
+
+    private ListingSummaryDTO toListing(
+            LiveAdCard c,
+            List<ListingFeatureDTO> features,
+            List<TierDTO> tiers,
+            BigDecimal distanceFromTarget) {
         FunctionalGroupDTO functionalGroup = c.getFunctionalGroupId() == null
                 ? null
                 : new FunctionalGroupDTO(c.getFunctionalGroupId(), c.getFunctionalGroupName());
         return new ListingSummaryDTO("0", c.getAdvertisementId().toString(), functionalGroup,
                 new ListingQuoteDTO(c.getQuoteRef(), c.getTitle(), c.getCityName(), c.getDistrictName(),
                         c.getCategoryName(), c.getPrice(), c.getSlug(), c.getNearestLandmark(), c.getTown()),
-                new MediaSummaryDTO(c.getCoverUrl(), true), features, tiers);
+                new MediaSummaryDTO(c.getCoverUrl(), true), features, tiers, distanceFromTarget);
+    }
+
+    private void validateTargetLocation(BigDecimal lat, BigDecimal lon) {
+        if ((lat == null) != (lon == null)) {
+            throw new BadRequestException("INVALID_TARGET_LOCATION", "Both lat and lon must be provided together");
+        }
+        if (lat != null && (lat.compareTo(BigDecimal.valueOf(-90)) < 0
+                || lat.compareTo(BigDecimal.valueOf(90)) > 0
+                || lon.compareTo(BigDecimal.valueOf(-180)) < 0
+                || lon.compareTo(BigDecimal.valueOf(180)) > 0)) {
+            throw new BadRequestException("INVALID_TARGET_LOCATION", "Target coordinates are outside valid ranges");
+        }
+    }
+
+    private BigDecimal distanceFromTarget(
+            BigDecimal latitude,
+            BigDecimal longitude,
+            BigDecimal targetLatitude,
+            BigDecimal targetLongitude) {
+        if (latitude == null || longitude == null || targetLatitude == null || targetLongitude == null) {
+            return null;
+        }
+
+        double lat1 = Math.toRadians(latitude.doubleValue());
+        double lat2 = Math.toRadians(targetLatitude.doubleValue());
+        double deltaLat = lat2 - lat1;
+        double deltaLon = Math.toRadians(targetLongitude.doubleValue() - longitude.doubleValue());
+        double haversine = Math.pow(Math.sin(deltaLat / 2), 2)
+                + Math.cos(lat1) * Math.cos(lat2) * Math.pow(Math.sin(deltaLon / 2), 2);
+        double kilometers = 6371.0088 * 2 * Math.asin(Math.sqrt(Math.min(1, haversine)));
+        return BigDecimal.valueOf(kilometers).setScale(2, RoundingMode.HALF_UP);
     }
 
     private List<ListingFeatureDTO> deserialize(String json) {

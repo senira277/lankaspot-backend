@@ -13,6 +13,7 @@ import com.lankaspot.server.repository.AdvertisementRepository;
 import com.lankaspot.server.response.LankaspotResponse;
 import com.lankaspot.server.service.AdvertisementService;
 import com.lankaspot.server.service.LiveAdCardService;
+import com.lankaspot.server.service.TopAdService;
 import com.lankaspot.server.service.geocoding.GeocodingService;
 import com.lankaspot.server.service.kafka.CacheInvalidationProducer;
 import com.lankaspot.server.service.kafka.EmailSendingProducer;
@@ -37,6 +38,7 @@ public class AdminListingService {
     private final CacheInvalidationProducer cacheInvalidationProducer;
     private final EmailSendingProducer emailSendingProducer;
     private final LiveAdCardService liveAdCardService;
+    private final TopAdService topAdService;
 
     public LankaspotResponse<Void> sendTestEmail() {
         Map<String, Object> variables = new HashMap<>();
@@ -101,6 +103,31 @@ public class AdminListingService {
         return LankaspotResponse.success(
                 advertisementRef,
                 "Advertisement cache refreshed"
+        );
+    }
+
+    public LankaspotResponse<Void> createTopAdIfApplied(UUID advertisementRef) {
+
+        if (advertisementRef == null) {
+            throw new IllegalArgumentException("Advertisement reference cannot be null");
+        }
+        // Implementation for creating a top ad if the advertisement is eligible
+        advertisementRepository.findByAdvertisementRef(advertisementRef)
+                .ifPresent(advertisement -> {
+                    if (advertisementService.isAdTopAdEligible(advertisementRef)) {
+                        // Create the top ad
+                        log.info("Eligibility check passed. Creating top ad for advertisementRef: {}", advertisementRef);
+                        // Call the method to create the top ad
+                        // You may need to implement this method in AdvertisementService
+                        topAdService.createLiveTopAd(advertisement);
+                    } else {
+                        log.info("AdvertisementRef: {} is not eligible for top ad", advertisementRef);
+                    }
+                });
+
+        return LankaspotResponse.success(
+                null,
+                "Top ad creation process initiated"
         );
     }
 

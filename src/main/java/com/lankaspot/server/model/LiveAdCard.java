@@ -25,6 +25,7 @@ import java.util.UUID;
         @Index(name = "idx_live_ad_cards_category", columnList = "category_id"),
         @Index(name = "idx_live_ad_cards_city", columnList = "city_id"),
         @Index(name = "idx_live_ad_cards_district", columnList = "district_id"),
+        @Index(name = "idx_live_ad_cards_coordinates", columnList = "latitude, longitude"),
         @Index(name = "idx_live_ad_cards_listing_order", columnList = "sort_order, queue_number, advertisement_id"),
         @Index(name = "idx_live_ad_cards_expires_at", columnList = "expires_at")
 })
@@ -61,6 +62,10 @@ public class LiveAdCard {
     private String nearestLandmark;
     @Column(name = "town", length = 100)
     private String town;
+    @Column(name = "latitude", precision = 10, scale = 7)
+    private BigDecimal latitude;
+    @Column(name = "longitude", precision = 10, scale = 7)
+    private BigDecimal longitude;
     @Column(name = "price", precision = 15, scale = 2)
     private BigDecimal price;
     @Column(name = "slug", nullable = false, length = 250)

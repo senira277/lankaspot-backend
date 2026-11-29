@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import lombok.Data;
 import org.hibernate.annotations.CreationTimestamp;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -38,5 +39,11 @@ public class LiveTopAd {
 
     @Column(name = "reserve_lock_expire_at")
     private LocalDateTime ReserveLockExpireAt;
+
+    @Column(name = "latitude", precision = 10, scale = 7, nullable = false)
+    private BigDecimal latitude;
+
+    @Column(name = "longitude", precision = 10, scale = 7, nullable = false)
+    private BigDecimal longitude;
 
 }

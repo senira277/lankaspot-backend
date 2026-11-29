@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lankaspot.server.dto.location.GeoapifyGeocodingResponse;
 import com.lankaspot.server.geocoding.GeocodingClient;
 import com.lankaspot.server.response.LankaspotResponse;
+import com.lankaspot.server.service.AdvertisementService;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.util.Locale;
+import java.util.UUID;
 
 @Service
 @Slf4j
