@@ -1,13 +1,17 @@
 package com.lankaspot.server.controller;
 
+import com.lankaspot.server.dto.admin.MainTree;
+import com.lankaspot.server.dto.keycloak.KeycloakTokenResponse;
 import com.lankaspot.server.dto.location.GeoapifyGeocodingResponse;
 import com.lankaspot.server.response.LankaspotResponse;
 import com.lankaspot.server.service.TopAdService;
 import com.lankaspot.server.service.admin.AdminListingService;
 import com.lankaspot.server.service.geocoding.GeocodingService;
+import com.lankaspot.server.service.keycloak.KeycloakAdminAuthService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,7 +27,8 @@ import java.util.UUID;
 public class AdminController {
     private final AdminListingService adminListingService;
     private final GeocodingService geocodingService;
-    private final TopAdService topAdService;
+    private final KeycloakAdminAuthService authService;
+
 
     @GetMapping("/send-email")
     public ResponseEntity<LankaspotResponse<Void>> sendEmail() {
@@ -53,6 +58,16 @@ public class AdminController {
     @PostMapping("/advertisement/add-to-top-ad")
     public ResponseEntity<LankaspotResponse<Void>> addAdvertisementToTopAd(@RequestParam UUID advertisementRef) {
         return ResponseEntity.ok(adminListingService.createTopAdIfApplied(advertisementRef));
+    }
+
+    @GetMapping("/token")
+    public KeycloakTokenResponse getToken() {
+        return authService.authenticate();
+    }
+
+    @GetMapping("/get-main-tree")
+    public ResponseEntity<LankaspotResponse<MainTree>> getMainTree(@RequestParam Long quoteRef, Authentication authentication) {
+        return ResponseEntity.ok(adminListingService.getMainTree(quoteRef, authentication));
     }
 
 }

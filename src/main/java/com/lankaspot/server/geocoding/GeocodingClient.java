@@ -2,10 +2,11 @@ package com.lankaspot.server.geocoding;
 
 import com.lankaspot.server.config.GeocodingProperties;
 import com.lankaspot.server.dto.location.GeoapifyGeocodingResponse;
+import com.lankaspot.server.enums.RestClientType;
+import com.lankaspot.server.factory.RestClientFactory;
 import com.lankaspot.server.service.PropertyService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
@@ -13,7 +14,7 @@ import tools.jackson.databind.ObjectMapper;
 @RequiredArgsConstructor
 public class GeocodingClient {
 
-    private final RestClient geoapifyRestClient;
+    private final RestClientFactory restClientFactory;
     private final GeocodingProperties properties;
     private final PropertyService propertyService;
     private final ObjectMapper objectMapper;
@@ -28,7 +29,9 @@ public class GeocodingClient {
             );
         }
 
-        String response = geoapifyRestClient.get()
+        String response = restClientFactory
+                .getClient(RestClientType.GEOAPIFY)
+                .get()
                 .uri(uriBuilder -> uriBuilder
                         .path("/v1/geocode/autocomplete")
                         .queryParam("text", text)

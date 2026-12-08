@@ -1,6 +1,8 @@
 package com.lankaspot.server.service.admin;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lankaspot.server.dto.admin.MainTree;
+import com.lankaspot.server.dto.admin.quote.GetAdminQuoteWithMediaResponseData;
 import com.lankaspot.server.dto.location.GeoapifyGeocodingResponse;
 import com.lankaspot.server.enums.CacheInvalidationEventType;
 import com.lankaspot.server.enums.EmailEventType;
@@ -21,6 +23,7 @@ import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -39,6 +42,7 @@ public class AdminListingService {
     private final EmailSendingProducer emailSendingProducer;
     private final LiveAdCardService liveAdCardService;
     private final TopAdService topAdService;
+    private final AdminCreateFlowService adminCreateFlowService;
 
     public LankaspotResponse<Void> sendTestEmail() {
         Map<String, Object> variables = new HashMap<>();
@@ -129,6 +133,22 @@ public class AdminListingService {
                 null,
                 "Top ad creation process initiated"
         );
+    }
+
+    public LankaspotResponse<MainTree> getMainTree(Long quoteRef, Authentication authentication) {
+        LankaspotResponse<GetAdminQuoteWithMediaResponseData> quoteWithMediaResponse = adminCreateFlowService.getQuote(quoteRef, authentication);
+        String policyId = advertisementService.getPolicyIdByQuoteId(quoteRef);
+        String advertisementRef = advertisementService.getAdvertisementRefByQuoteId(quoteRef);
+
+        MainTree mainTree = new MainTree(
+                quoteWithMediaResponse.getData().quote(),
+                quoteWithMediaResponse.getData().media(),
+                quoteWithMediaResponse.getData().features(),
+                quoteWithMediaResponse.getData().customerDetails(),
+                policyId,
+                advertisementRef
+        );
+        return LankaspotResponse.success(mainTree, "Main tree retrieved successfully");
     }
 
 

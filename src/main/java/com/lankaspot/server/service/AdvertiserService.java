@@ -715,7 +715,7 @@ public class AdvertiserService {
                 "Discount code applied successfully");
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public LankaspotResponse<Boolean> checkPaymentStatus(String orderId, Authentication authentication) {
         try {
             boolean isSuccess =  paymentRegistryRepository.existsByOrderIdAndStatus(orderId, PaymentRegistryStatus.SUCCESS);

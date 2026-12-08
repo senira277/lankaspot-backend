@@ -12,6 +12,7 @@ import com.lankaspot.server.enums.ContactStatus;
 import com.lankaspot.server.enums.EntityMappingType;
 import com.lankaspot.server.enums.MediaStatus;
 import com.lankaspot.server.exception.AdvertisementNotFoundException;
+import com.lankaspot.server.exception.PolicyNotFoundException;
 import com.lankaspot.server.model.*;
 import com.lankaspot.server.repository.*;
 import lombok.RequiredArgsConstructor;
@@ -272,6 +273,30 @@ public class AdvertisementService {
 
         List<String> tierNames = adQuoteTierRepository.findTierNamesByAdvertisementRef(advertisementRef);
         return tierNames.stream().anyMatch("TOP_AD"::equals);
+    }
+
+    public String getPolicyIdByQuoteId(Long quoteId) {
+        AdPolicy policy = entityMappinngRepository.findByQuote_Id(quoteId)
+                .map(EntityMapping::getPolicy)
+                .orElseThrow(() -> {
+                    log.warn("Policy not found for quote. quoteId={}", quoteId);
+                    return new PolicyNotFoundException(
+                            "N/A"
+                    );
+                });
+        return policy.getId().toString();
+    }
+
+    public String getAdvertisementRefByQuoteId(Long quoteId) {
+        return  adQuoteRepository.findById(quoteId)
+                .map(AdQuote::getAdvertisementRef)
+                .map(UUID::toString)
+                .orElseThrow(() -> {
+                    log.warn("Advertisement not found for quote. quoteId={}", quoteId);
+                    return new AdvertisementNotFoundException(
+                            "N/A"
+                    );
+                });
     }
 
 }

@@ -76,6 +76,37 @@ public interface AdQuoteRepository extends JpaRepository<AdQuote, Long> {
         ).stream().findFirst();
     }
 
+    @Query("""
+        select q from AdQuote q
+        where q.id = :quoteRef
+          and q.status = :status
+          and q.lastCompletedStep > :minStep
+          and not exists (
+              select 1 from EntityMapping m
+              where m.quote = q
+          )
+          and not exists (
+              select 1 from PaymentRegistry p
+              where p.quoteRef = q.id
+                and p.status = :successfulPaymentStatus
+          )
+        """)
+    Optional<AdQuote> findResumableDraftByQuoteRef(
+            @Param("quoteRef") Long quoteRef,
+            @Param("status") AdQuoteStatus status,
+            @Param("minStep") Integer minStep,
+            @Param("successfulPaymentStatus") PaymentRegistryStatus successfulPaymentStatus
+    );
+
+    default Optional<AdQuote> findResumableDraft(Long quoteRef) {
+        return findResumableDraftByQuoteRef(
+                quoteRef,
+                AdQuoteStatus.IN_COMPLETE,
+                0,
+                PaymentRegistryStatus.SUCCESS
+        );
+    }
+
     @Modifying
     @Transactional
     @Query("""

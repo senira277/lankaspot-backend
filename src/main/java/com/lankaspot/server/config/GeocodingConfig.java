@@ -6,7 +6,7 @@ import org.springframework.web.client.RestClient;
 
 @Configuration
 public class GeocodingConfig {
-    @Bean
+    @Bean("geoapifyRestClient")
     public RestClient geoapifyRestClient(
             GeocodingProperties properties
     ) {
