@@ -80,11 +80,6 @@ public class AdminCreateFlowService {
     private static final Set<AdQuoteStatus> AMENDABLE_STATUSES =
             EnumSet.of(AdQuoteStatus.REQUESTED_CHANGES, AdQuoteStatus.REJECTED);
 
-    private static final int FEATURE_VALUE_MAX_LENGTH = 100;
-    // One message for every "can't use this code" reason, so the endpoint can't be used to probe which codes exist.
-    private static final String DISCOUNT_INVALID_MESSAGE = "This discount code is invalid or has expired.";
-    private static final String DISCOUNT_ALREADY_USED_MESSAGE = "You have already used this discount code.";
-
     private final AdQuoteRepository adQuoteRepository;
     private final AdQuoteUpdateRepository adQuoteUpdateRepository;
     private final CategoryRepository categoryRepository;
@@ -118,6 +113,7 @@ public class AdminCreateFlowService {
     private final KeycloakAdminProperties keycloakAdminProperties;
     private final AdvertiserService advertiserService;
     private final PayhereCheckoutService payhereCheckoutService;
+    private final PropertyService propertyService;
 
     @Transactional(readOnly = true)
     public LankaspotResponse<GetCustomerByEmailResponseData> getCustomerByEmail(String email, Authentication authentication) {
@@ -171,15 +167,15 @@ public class AdminCreateFlowService {
     public LankaspotResponse<SaveAdvertPropertyInfoResponseData> savePropertyInfo(SaveAdminPropertyInfoRequest request, Authentication authentication) {
         try {
             validateAdmin(authentication);
-            log.info("savePropertyInfo started with ADMIN CREATEFLOW : adminId={}, quoteRef={}, categoryId={}, cityId={}, featureCount={}",
+            log.info("savePropertyInfo started with ADMIN CREATEFLOW : adminId={}, quoteRef={}, categoryId={}, cityId={}, featureCount={}, customerName={}, customerEmail={}, customerPhone={}",
                     authentication.getName(), request.getQuoteRef(), request.getCategoryId(), request.getCityId(),
-                    request.getFeatures() == null ? 0 : request.getFeatures().size());
+                    request.getFeatures() == null ? 0 : request.getFeatures().size(), request.getCustomerName(), request.getCustomerEmail(), request.getCustomerPhoneNumber());
 
             // Create Keycloak advertiser account if not created
             UUID keycloakUserId = createKeycloakAdvertiserAccountIfNotCreated(request.getCustomerEmail(), request.getCustomerEmail());
 
             //Create contact if not exist
-            createContactIfNotExist(keycloakUserId.toString(), request.getCustomerPhone());
+            createContactIfNotExist(keycloakUserId.toString(), request.getCustomerPhoneNumber());
 
             // Update: load the quote first, so ownership/state problems fail fast.
             AdQuote existing = request.getQuoteRef() == null
@@ -258,7 +254,7 @@ public class AdminCreateFlowService {
                         quoteRef
                 );
 
-        final int maxPhotos = 6;
+        final int maxPhotos = getRequiredPositiveIntProperty("MEDIA_MAX_PHOTOS");
 
         if (existingMedia.size() + photos.size() > maxPhotos) {
             throw new IllegalArgumentException(
@@ -689,12 +685,15 @@ public class AdminCreateFlowService {
                 log.info("Keycloak user already exists in database: keycloakUserId={}, email={}", existingDbUser.get().getKeycloakUserId(), existingDbUser.get().getEmail());
                 return UUID.fromString(existingDbUser.get().getKeycloakUserId());
             } else {
+                log.info("Keycloak user does not exist in database, creating a new user record: keycloakUserId={}, email={}", existingKeycloakUser.get().id().toString(), email);
                 User user = new User();
                 user.setKeycloakUserId(existingKeycloakUser.get().id().toString());
                 user.setEmail(email);
                 userRepository.save(user);
+                log.info("Keycloak user record created in database: keycloakUserId={}, email={}", user.getKeycloakUserId(), user.getEmail());
                 return UUID.fromString(user.getKeycloakUserId());
             }
+
         }
 
 
@@ -757,7 +756,7 @@ public class AdminCreateFlowService {
     }
 
     private void createContactIfNotExist(String advertiserId, List<String> phoneNumbers) {
-
+        log.info("Creating new Customer Contacts for advertiserId={}, phoneNumbers={}", advertiserId, phoneNumbers);
         if (phoneNumbers == null || phoneNumbers.isEmpty()) {
             return;
         }
@@ -785,7 +784,11 @@ public class AdminCreateFlowService {
 
         if (!newContacts.isEmpty()) {
             contactRepository.saveAll(newContacts);
+            log.info("Created new Customer Contacts for advertiserId={}, newPhoneNumbers={}", advertiserId, newContacts.stream().map(Contact::getPhoneNumber).toList());
+        }else{
+            log.info("No new Customer Contacts to create for advertiserId={}", advertiserId);
         }
+
     }
 
     private void completeAmendment(AdQuote quote, Authentication authentication){
@@ -820,7 +823,9 @@ public class AdminCreateFlowService {
         DiscountCode discount = discountCodeRepository.findByCode(code)
                 // Exact comparison on purpose: the database collation may be case-insensitive.
                 .filter(d -> d.getCode().equals(code))
-                .orElseThrow(() -> new DiscountCodeNotValidException(DISCOUNT_INVALID_MESSAGE));
+                .orElseThrow(() -> new DiscountCodeNotValidException(
+                        getRequiredProperty("DISCOUNT_INVALID_MESSAGE")
+                ));
 
         LocalDateTime now = LocalDateTime.now();
 
@@ -830,14 +835,45 @@ public class AdminCreateFlowService {
                 && (discount.getMaxUses() == null || discount.getUsedCount() < discount.getMaxUses());
 
         if (!usable) {
-            throw new DiscountCodeNotValidException(DISCOUNT_INVALID_MESSAGE);
+            throw new DiscountCodeNotValidException(
+                    getRequiredProperty("DISCOUNT_INVALID_MESSAGE")
+            );
         }
 
         if (discountCodeUsageRepository.existsByDiscountCode_IdAndUser_KeycloakUserId(discount.getId(), keycloakUserId)) {
-            throw new DiscountCodeNotValidException(DISCOUNT_ALREADY_USED_MESSAGE);
+            throw new DiscountCodeNotValidException(
+                    getRequiredProperty("DISCOUNT_ALREADY_USED_MESSAGE")
+            );
         }
 
         return discount;
+    }
+
+    private String getRequiredProperty(String key) {
+        String value = propertyService.getValue(key);
+
+        if (value == null || value.isBlank()) {
+            log.warn("Required application property returned null or blank: key={}", key);
+            throw new InternalServerException("Required application property is missing: " + key);
+        }
+
+        return value.trim();
+    }
+
+    private int getRequiredPositiveIntProperty(String key) {
+        String value = getRequiredProperty(key);
+
+        try {
+            int parsed = Integer.parseInt(value);
+            if (parsed < 1) {
+                log.warn("Application property must be a positive integer: key={}, value={}", key, value);
+                throw new InternalServerException("Invalid application property: " + key);
+            }
+            return parsed;
+        } catch (NumberFormatException e) {
+            log.warn("Application property is not an integer: key={}, value={}", key, value);
+            throw new InternalServerException("Invalid application property: " + key);
+        }
     }
 
     /* ---------------------------------------------------------------------- */
@@ -1098,7 +1134,8 @@ public class AdminCreateFlowService {
                     throw new InvalidFeatureValueException(feature.getName(), "must not be a negative number");
                 }
                 String plain = number.stripTrailingZeros().toPlainString();
-                if (plain.length() > FEATURE_VALUE_MAX_LENGTH) {
+                int maxLength = getRequiredPositiveIntProperty("FEATURE_VALUE_MAX_LENGTH");
+                if (plain.length() > maxLength) {
                     throw new InvalidFeatureValueException(feature.getName(), "is too large");
                 }
                 yield plain;

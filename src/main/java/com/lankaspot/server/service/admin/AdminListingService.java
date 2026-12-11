@@ -13,6 +13,7 @@ import com.lankaspot.server.model.AdQuote;
 import com.lankaspot.server.model.Advertisement;
 import com.lankaspot.server.repository.AdvertisementRepository;
 import com.lankaspot.server.response.LankaspotResponse;
+import com.lankaspot.server.service.AdvertisementMetadataAggregationService;
 import com.lankaspot.server.service.AdvertisementService;
 import com.lankaspot.server.service.LiveAdCardService;
 import com.lankaspot.server.service.TopAdService;
@@ -43,6 +44,7 @@ public class AdminListingService {
     private final LiveAdCardService liveAdCardService;
     private final TopAdService topAdService;
     private final AdminCreateFlowService adminCreateFlowService;
+    private final AdvertisementMetadataAggregationService advertisementMetadataAggregationService;
 
     public LankaspotResponse<Void> sendTestEmail() {
         Map<String, Object> variables = new HashMap<>();
@@ -149,6 +151,24 @@ public class AdminListingService {
                 advertisementRef
         );
         return LankaspotResponse.success(mainTree, "Main tree retrieved successfully");
+    }
+
+    public LankaspotResponse<Integer> aggregateAnalyticsMetadataNow() {
+        int updatedRows = advertisementMetadataAggregationService.aggregateTotalsFromDaily();
+        if (updatedRows > 0) {
+            cacheInvalidationProducer.publish(new CacheInvalidationBody(
+                    CacheInvalidationEventType.ALL_ADVERTISEMENTS_CACHE_INVALIDATED,
+                    null,
+                    null,
+                    0L,
+                    null
+            ));
+        }
+
+        return LankaspotResponse.success(
+                updatedRows,
+                "Analytics metadata aggregation completed"
+        );
     }
 
 

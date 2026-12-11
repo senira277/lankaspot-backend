@@ -8,10 +8,12 @@ import com.lankaspot.server.dto.analytics.EngagementStartResponse;
 import com.lankaspot.server.dto.common.ContactDTO;
 import com.lankaspot.server.dto.common.TierDTO;
 import com.lankaspot.server.dto.listings.*;
+import com.lankaspot.server.model.AdvertisementMetadata;
 import com.lankaspot.server.model.LiveAdCard;
 import com.lankaspot.server.model.LiveTopAd;
 import com.lankaspot.server.enums.LiveTopAdStatus;
 import com.lankaspot.server.exception.BadRequestException;
+import com.lankaspot.server.repository.AdvertisementMetadataRepository;
 import com.lankaspot.server.repository.LiveAdCardRepository;
 import com.lankaspot.server.repository.LiveTopAdRepository;
 import com.lankaspot.server.response.LankaspotResponse;
@@ -56,6 +58,7 @@ public class ListingsService {
     private static final Set<String> SENDABLE_TIERS = Set.of("URGENT", "TOP_AD");
     private final AdvertisementService advertisementService;
     private final AnalyticsIngestionService analyticsIngestionService;
+    private final AdvertisementMetadataRepository advertisementMetadataRepository;
 
     public GetAllListingsResponse getAllListings() {
         return getAllListings(null, null, null, null, BigDecimal.valueOf(5), null, null, 0, 20);
@@ -161,8 +164,10 @@ public class ListingsService {
             }
             Map<UUID, List<ListingFeatureDTO>> features = featuresFor(pageCards);
             Map<UUID, List<TierDTO>> tiers = tiersFor(pageCards);
+            Map<UUID, Long> views = viewsFor(pageCards);
             ListingSummaryDTO[] listings = pageCards.stream()
                     .map(card -> toListing(
+                            views.getOrDefault(card.getAdvertisementId(), 0L),
                             card,
                             features.getOrDefault(card.getAdvertisementId(), List.of()),
                             tiers.getOrDefault(card.getAdvertisementId(), List.of()).stream()
@@ -227,8 +232,10 @@ public class ListingsService {
 
         Map<UUID, List<ListingFeatureDTO>> features = featuresFor(pageCards);
         Map<UUID, List<TierDTO>> tiers = tiersFor(pageCards);
+        Map<UUID, Long> views = viewsFor(pageCards);
         ListingSummaryDTO[] listings = pageCards.stream()
                 .map(card -> toListing(
+                        views.getOrDefault(card.getAdvertisementId(), 0L),
                         card,
                         features.getOrDefault(card.getAdvertisementId(), List.of()),
                         tiers.getOrDefault(card.getAdvertisementId(), List.of()).stream()
@@ -611,11 +618,27 @@ public class ListingsService {
         return Duration.ofSeconds(Math.min(60L, Math.max(1L, seconds)));
     }
 
-    private ListingSummaryDTO toListing(LiveAdCard c, List<ListingFeatureDTO> features, List<TierDTO> tiers) {
-        return toListing(c, features, tiers, null);
+    private Map<UUID, Long> viewsFor(List<LiveAdCard> cards) {
+        if (cards.isEmpty()) return Map.of();
+
+        List<UUID> advertisementRefs = cards.stream()
+                .map(LiveAdCard::getAdvertisementId)
+                .toList();
+
+        return advertisementMetadataRepository.findByAdvertisementRefIn(advertisementRefs)
+                .stream()
+                .collect(Collectors.toMap(
+                        AdvertisementMetadata::getAdvertisementRef,
+                        AdvertisementMetadata::getTotalViews,
+                        (first, second) -> first));
+    }
+
+    private ListingSummaryDTO toListing(long views, LiveAdCard c, List<ListingFeatureDTO> features, List<TierDTO> tiers) {
+        return toListing(views, c, features, tiers, null);
     }
 
     private ListingSummaryDTO toListing(
+            long views,
             LiveAdCard c,
             List<ListingFeatureDTO> features,
             List<TierDTO> tiers,
@@ -623,7 +646,7 @@ public class ListingsService {
         FunctionalGroupDTO functionalGroup = c.getFunctionalGroupId() == null
                 ? null
                 : new FunctionalGroupDTO(c.getFunctionalGroupId(), c.getFunctionalGroupName());
-        return new ListingSummaryDTO("0", c.getAdvertisementId().toString(), functionalGroup,
+        return new ListingSummaryDTO(String.valueOf(views), c.getAdvertisementId().toString(), functionalGroup,
                 new ListingQuoteDTO(c.getQuoteRef(), c.getTitle(), c.getCityName(), c.getDistrictName(),
                         c.getCategoryName(), c.getPrice(), c.getSlug(), c.getNearestLandmark(), c.getTown()),
                 new MediaSummaryDTO(c.getCoverUrl(), true), features, tiers, distanceFromTarget);

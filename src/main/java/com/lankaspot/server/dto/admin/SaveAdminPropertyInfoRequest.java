@@ -12,5 +12,5 @@ public class SaveAdminPropertyInfoRequest extends SavePropertyInfoRequest {
     //it's savePropertyInfoRequest but with additional fields
     private String customerName;
     private String customerEmail;
-    private List<String> customerPhone;
+    private List<String> customerPhoneNumber;
 }

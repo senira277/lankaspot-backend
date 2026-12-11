@@ -25,14 +25,13 @@ public class AdvertisementAnalyticsReportingService {
         this.dailyRepository = dailyRepository;
     }
 
-    public AdvertisementAnalyticsResponse report(UUID advertisementRef, LocalDate from, LocalDate to,
-                                                 Authentication authentication) {
+    public AdvertisementAnalyticsResponse report(UUID advertisementRef, LocalDate from, LocalDate to) {
         if (from.isAfter(to)) throw new BadRequestException("INVALID_ANALYTICS_DATE_RANGE", "from date must not be after to date");
 
         Advertisement ad = advertisementRepository.findByAdvertisementRef(advertisementRef)
                 .orElseThrow(() -> new AdvertisementNotFoundException(advertisementRef.toString()));
 
-        if (ad.getAdvertiser() == null || !ad.getAdvertiser().getKeycloakUserId().equals(authentication.getName())) {
+        if (ad.getAdvertiser() == null) {
             throw new AdvertisementNotFoundException(advertisementRef.toString());
         }
 

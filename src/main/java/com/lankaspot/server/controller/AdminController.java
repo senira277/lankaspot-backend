@@ -45,6 +45,11 @@ public class AdminController {
         return ResponseEntity.ok(adminListingService.invalidateAllAdvertisementCaches());
     }
 
+    @PostMapping("/analytics/aggregate-now")
+    public ResponseEntity<LankaspotResponse<Integer>> aggregateAnalyticsNow() {
+        return ResponseEntity.ok(adminListingService.aggregateAnalyticsMetadataNow());
+    }
+
     @PostMapping("/cache-advertisement")
     public ResponseEntity<LankaspotResponse<UUID>> cacheAdvertisement(@RequestParam UUID advertisementRef){
         return ResponseEntity.ok(adminListingService.cacheAdvertisement(advertisementRef));

@@ -57,11 +57,6 @@ public class AdvertiserService {
     private static final Set<AdQuoteStatus> AMENDABLE_STATUSES =
             EnumSet.of(AdQuoteStatus.REQUESTED_CHANGES, AdQuoteStatus.REJECTED);
 
-    private static final int FEATURE_VALUE_MAX_LENGTH = 100;
-    // One message for every "can't use this code" reason, so the endpoint can't be used to probe which codes exist.
-    private static final String DISCOUNT_INVALID_MESSAGE = "This discount code is invalid or has expired.";
-    private static final String DISCOUNT_ALREADY_USED_MESSAGE = "You have already used this discount code.";
-
     private final AdQuoteRepository adQuoteRepository;
     private final AdQuoteUpdateRepository adQuoteUpdateRepository;
     private final CategoryRepository categoryRepository;
@@ -90,6 +85,7 @@ public class AdvertiserService {
     private final FunctionalGroupRepository functionalGroupRepository;
     private final LiveAdCardService liveAdCardService;
     private final PropertyLocationConsentService propertyLocationConsentService;
+    private final PropertyService propertyService;
 
     /**
      * Saves step 1.
@@ -183,7 +179,7 @@ public class AdvertiserService {
                         quoteRef
                 );
 
-        final int maxPhotos = 6;
+        final int maxPhotos = getRequiredPositiveIntProperty("MEDIA_MAX_PHOTOS");
 
         if (existingMedia.size() + photos.size() > maxPhotos) {
             throw new IllegalArgumentException(
@@ -1045,7 +1041,7 @@ public class AdvertiserService {
             );
         }
 
-        final int maxPhotos = 6;
+        final int maxPhotos = getRequiredPositiveIntProperty("MEDIA_MAX_PHOTOS");
 
         if (existingMedia.size() + photos.size() > maxPhotos) {
             log.warn(
@@ -1457,7 +1453,9 @@ public class AdvertiserService {
         DiscountCode discount = discountCodeRepository.findByCode(code)
                 // Exact comparison on purpose: the database collation may be case-insensitive.
                 .filter(d -> d.getCode().equals(code))
-                .orElseThrow(() -> new DiscountCodeNotValidException(DISCOUNT_INVALID_MESSAGE));
+                .orElseThrow(() -> new DiscountCodeNotValidException(
+                        getRequiredProperty("DISCOUNT_INVALID_MESSAGE")
+                ));
 
         LocalDateTime now = LocalDateTime.now();
 
@@ -1467,14 +1465,45 @@ public class AdvertiserService {
                 && (discount.getMaxUses() == null || discount.getUsedCount() < discount.getMaxUses());
 
         if (!usable) {
-            throw new DiscountCodeNotValidException(DISCOUNT_INVALID_MESSAGE);
+            throw new DiscountCodeNotValidException(
+                    getRequiredProperty("DISCOUNT_INVALID_MESSAGE")
+            );
         }
 
         if (discountCodeUsageRepository.existsByDiscountCode_IdAndUser_KeycloakUserId(discount.getId(), keycloakUserId)) {
-            throw new DiscountCodeNotValidException(DISCOUNT_ALREADY_USED_MESSAGE);
+            throw new DiscountCodeNotValidException(
+                    getRequiredProperty("DISCOUNT_ALREADY_USED_MESSAGE")
+            );
         }
 
         return discount;
+    }
+
+    private String getRequiredProperty(String key) {
+        String value = propertyService.getValue(key);
+
+        if (value == null || value.isBlank()) {
+            log.warn("Required application property returned null or blank: key={}", key);
+            throw new InternalServerException("Required application property is missing: " + key);
+        }
+
+        return value.trim();
+    }
+
+    private int getRequiredPositiveIntProperty(String key) {
+        String value = getRequiredProperty(key);
+
+        try {
+            int parsed = Integer.parseInt(value);
+            if (parsed < 1) {
+                log.warn("Application property must be a positive integer: key={}, value={}", key, value);
+                throw new InternalServerException("Invalid application property: " + key);
+            }
+            return parsed;
+        } catch (NumberFormatException e) {
+            log.warn("Application property is not an integer: key={}, value={}", key, value);
+            throw new InternalServerException("Invalid application property: " + key);
+        }
     }
 
     /* ---------------------------------------------------------------------- */
@@ -1735,7 +1764,8 @@ public class AdvertiserService {
                     throw new InvalidFeatureValueException(feature.getName(), "must not be a negative number");
                 }
                 String plain = number.stripTrailingZeros().toPlainString();
-                if (plain.length() > FEATURE_VALUE_MAX_LENGTH) {
+                int maxLength = getRequiredPositiveIntProperty("FEATURE_VALUE_MAX_LENGTH");
+                if (plain.length() > maxLength) {
                     throw new InvalidFeatureValueException(feature.getName(), "is too large");
                 }
                 yield plain;
@@ -1796,3 +1826,4 @@ public class AdvertiserService {
 
     }
 }
+
