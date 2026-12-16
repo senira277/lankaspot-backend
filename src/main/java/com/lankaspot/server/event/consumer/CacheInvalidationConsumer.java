@@ -37,6 +37,12 @@ public class CacheInvalidationConsumer {
             return;
         }
 
+        if (event.body().eventType()
+                == com.lankaspot.server.enums.CacheInvalidationEventType.FEATURED_AD_UPDATED) {
+            listingsService.refreshFeaturedAdCache();
+            return;
+        }
+
         UUID advertisementRef = event.body().advertisementRef();
         boolean deleted = event.body().eventType()
                 == com.lankaspot.server.enums.CacheInvalidationEventType.ADVERTISEMENT_FEATURES_TIERS_DELETED

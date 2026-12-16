@@ -11,6 +11,7 @@ import com.lankaspot.server.model.*;
 import com.lankaspot.server.repository.*;
 import com.lankaspot.server.response.LankaspotResponse;
 import com.lankaspot.server.service.DiscountCodeService;
+import com.lankaspot.server.service.FeaturedAdService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.Authentication;
@@ -45,6 +46,7 @@ public class PayhereCheckoutService {
     private final EntityMappingRepository entityMappingRepository;
     private final PayHerePaymentNotificationRepository payHerePaymentNotificationRepository;
     private final SupportContactRepository supportContactRepository;
+    private final FeaturedAdService featuredAdService;
 
     @Transactional
     public LankaspotResponse<PayhereCheckoutResponseData> startCheckout(PayhereCheckoutRequest request, Authentication authentication) {
@@ -90,6 +92,7 @@ public class PayhereCheckoutService {
         for (AdvertisementTier tier : tiers) {
             if (!tier.isActive()) throw new TierNotAvailableException(tier.getId());
         }
+        featuredAdService.reserveForQuote(quote, FeaturedAdService.hasFeaturedTier(tiers));
 
         // Pricing snapshot.
         List<Map<String, Object>> lines = new ArrayList<>();

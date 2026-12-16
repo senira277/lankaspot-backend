@@ -10,11 +10,14 @@ import com.lankaspot.server.dto.common.TierDTO;
 import com.lankaspot.server.dto.listings.*;
 import com.lankaspot.server.model.AdvertisementMetadata;
 import com.lankaspot.server.model.LiveAdCard;
+import com.lankaspot.server.model.LiveFeaturedAd;
 import com.lankaspot.server.model.LiveTopAd;
+import com.lankaspot.server.enums.LiveFeaturedAdStatus;
 import com.lankaspot.server.enums.LiveTopAdStatus;
 import com.lankaspot.server.exception.BadRequestException;
 import com.lankaspot.server.repository.AdvertisementMetadataRepository;
 import com.lankaspot.server.repository.LiveAdCardRepository;
+import com.lankaspot.server.repository.LiveFeaturedAdRepository;
 import com.lankaspot.server.repository.LiveTopAdRepository;
 import com.lankaspot.server.response.LankaspotResponse;
 import jakarta.servlet.http.HttpServletRequest;
@@ -26,6 +29,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
@@ -48,14 +53,16 @@ public class ListingsService {
     private static final String TIER_KEY = "lankaspot:ad:tiers:%s";
     private static final String TOP_AD_ALL_KEY = "lankaspot:top-ads:all";
     private static final String TOP_AD_CATEGORY_KEY = "lankaspot:top-ads:category:%d";
+    private static final String FEATURED_ADS_KEY = "lankaspot:featured-ads:all";
     private static final Duration LISTING_TTL = Duration.ofSeconds(60);
     private static final Duration EMPTY_LISTING_TTL = Duration.ofSeconds(20);
     private final LiveAdCardRepository liveAdCardRepository;
     private final LiveTopAdRepository liveTopAdRepository;
+    private final LiveFeaturedAdRepository liveFeaturedAdRepository;
     private final PropertyService propertyService;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
-    private static final Set<String> SENDABLE_TIERS = Set.of("URGENT", "TOP_AD");
+    private static final Set<String> SENDABLE_TIERS = Set.of("URGENT", "TOP_AD", "FEATURED");
     private final AdvertisementService advertisementService;
     private final AnalyticsIngestionService analyticsIngestionService;
     private final AdvertisementMetadataRepository advertisementMetadataRepository;
@@ -319,6 +326,89 @@ public class ListingsService {
         analyticsIngestionService.recordContactRetrieval(advertisementRef, authentication, request, response);
         return LankaspotResponse.success(new GetAllContactsOfListing(contacts), "Contact retrieved successfully");
     }
+    @Transactional(readOnly = true)
+    public LankaspotResponse<GetAllListingsResponse> getFeaturedListings() {
+        List<UUID> featuredIds = featuredAdIds();
+        if (featuredIds.isEmpty()) {
+            return LankaspotResponse.success(new GetAllListingsResponse(new ListingSummaryDTO[0]), "Featured listings retrieved");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        List<LiveAdCard> cards = liveAdCardRepository.findForTopAds(
+                featuredIds, null, null, null, null, null, null, now);
+        Map<UUID, LiveAdCard> cardById = cards.stream()
+                .collect(Collectors.toMap(LiveAdCard::getAdvertisementId, card -> card));
+        List<LiveAdCard> orderedCards = featuredIds.stream()
+                .map(cardById::get)
+                .filter(Objects::nonNull)
+                .toList();
+        Map<UUID, List<ListingFeatureDTO>> features = featuresFor(orderedCards);
+        Map<UUID, List<TierDTO>> tiers = tiersFor(orderedCards);
+        Map<UUID, Long> views = viewsFor(orderedCards);
+        ListingSummaryDTO[] listings = orderedCards.stream()
+                .map(card -> toListing(
+                        views.getOrDefault(card.getAdvertisementId(), 0L),
+                        card,
+                        features.getOrDefault(card.getAdvertisementId(), List.of()),
+                        tiers.getOrDefault(card.getAdvertisementId(), List.of()).stream()
+                                .filter(tier -> SENDABLE_TIERS.contains(tier.code()))
+                                .toList()))
+                .toArray(ListingSummaryDTO[]::new);
+        return LankaspotResponse.success(new GetAllListingsResponse(listings), "Featured listings retrieved");
+    }
+
+    public void refreshFeaturedAdCache() {
+        LocalDateTime now = LocalDateTime.now();
+        List<LiveFeaturedAd> active = liveFeaturedAdRepository
+                .findActiveForListings(LiveFeaturedAdStatus.ACTIVE, now)
+                .stream()
+                .limit(maxActiveFeaturedAds())
+                .toList();
+        redis.delete(FEATURED_ADS_KEY);
+        for (LiveFeaturedAd featuredAd : active) {
+            if (featuredAd.getCreatedAt() == null || featuredAd.getAdvertisement() == null) continue;
+            redis.opsForZSet().add(
+                    FEATURED_ADS_KEY,
+                    featuredAd.getAdvertisement().getAdvertisementRef().toString(),
+                    featuredAd.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());
+        }
+        LocalDateTime earliestExpiry = active.stream()
+                .map(LiveFeaturedAd::getExpireAt)
+                .filter(Objects::nonNull)
+                .min(LocalDateTime::compareTo)
+                .orElse(now.plusSeconds(20));
+        long ttlSeconds = Math.max(1, Duration.between(now, earliestExpiry).getSeconds());
+        redis.expire(FEATURED_ADS_KEY, Duration.ofSeconds(ttlSeconds));
+    }
+
+    private List<UUID> featuredAdIds() {
+        try {
+            if (Boolean.FALSE.equals(redis.hasKey(FEATURED_ADS_KEY))) {
+                refreshFeaturedAdCache();
+            }
+            Set<String> cachedIds = redis.opsForZSet().range(FEATURED_ADS_KEY, 0, -1);
+            if (cachedIds != null && !cachedIds.isEmpty()) {
+                return cachedIds.stream().map(UUID::fromString).limit(maxActiveFeaturedAds()).toList();
+            }
+        } catch (Exception exception) {
+            log.warn("Could not read featured-ad Redis cache; falling back to PostgreSQL", exception);
+        }
+        return liveFeaturedAdRepository.findActiveForListings(LiveFeaturedAdStatus.ACTIVE, LocalDateTime.now())
+                .stream()
+                .limit(maxActiveFeaturedAds())
+                .map(featuredAd -> featuredAd.getAdvertisement().getAdvertisementRef())
+                .toList();
+    }
+
+    private int maxActiveFeaturedAds() {
+        try {
+            String configured = propertyService.getValue("MAX_ACTIVE_FEATURED_ADS");
+            if (configured != null) return Math.max(0, Integer.parseInt(configured.trim()));
+        } catch (Exception exception) {
+            log.warn("Could not read MAX_ACTIVE_FEATURED_ADS", exception);
+        }
+        return 5;
+    }
 
     public long incrementListingVersion() {
         Long version = redis.opsForValue().increment(LISTING_VERSION_KEY);
@@ -329,8 +419,10 @@ public class ListingsService {
         deleteKeysByPattern("lankaspot:ad:features:*");
         deleteKeysByPattern("lankaspot:ad:tiers:*");
         deleteKeysByPattern("lankaspot:top-ads:*");
+        deleteKeysByPattern("lankaspot:featured-ads:*");
         incrementListingVersion();
         refreshTopAdCache();
+        refreshFeaturedAdCache();
     }
 
     private void deleteKeysByPattern(String pattern) {

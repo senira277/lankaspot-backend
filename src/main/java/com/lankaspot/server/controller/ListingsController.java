@@ -96,4 +96,9 @@ public class ListingsController {
     public ResponseEntity<LankaspotResponse<GeoapifyGeocodingResponse>> autocomplete(@RequestParam String text) {
         return ResponseEntity.ok(geocodingService.autocomplete(text));
     }
+
+    @GetMapping("/featured")
+    public ResponseEntity<LankaspotResponse<GetAllListingsResponse>> getFeaturedListings() {
+        return ResponseEntity.ok(listingsService.getFeaturedListings());
+    }
 }

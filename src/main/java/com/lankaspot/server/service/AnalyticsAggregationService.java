@@ -2,8 +2,6 @@ package com.lankaspot.server.service;
 
 import com.lankaspot.server.dto.analytics.AnalyticsEventMessage;
 import com.lankaspot.server.enums.AnalyticsEventType;
-import com.lankaspot.server.model.AnalyticsEvent;
-import com.lankaspot.server.repository.AnalyticsEventRepository;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.persistence.EntityManager;
@@ -11,23 +9,19 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 
 @Service
 @Slf4j
 public class AnalyticsAggregationService {
-    private final AnalyticsEventRepository eventRepository;
     private final EntityManager entityManager;
     private final Counter processed;
     private final Counter duplicates;
     private final Counter failures;
 
-    public AnalyticsAggregationService(AnalyticsEventRepository eventRepository,
-                                       EntityManager entityManager,
+    public AnalyticsAggregationService(EntityManager entityManager,
                                        MeterRegistry registry) {
-        this.eventRepository = eventRepository;
         this.entityManager = entityManager;
         this.processed = registry.counter("lankaspot.analytics.events.processed");
         this.duplicates = registry.counter("lankaspot.analytics.events.duplicates");
@@ -36,25 +30,21 @@ public class AnalyticsAggregationService {
 
     @Transactional
     public void process(AnalyticsEventMessage message) {
-        if (eventRepository.existsByEventId(message.eventId())) {
-            duplicates.increment();
-            log.info("Duplicate analytics event ignored eventId={} advertisementId={} eventType={}",
-                    message.eventId(), message.advertisementId(), message.eventType());
-            return;
-        }
-
-        AnalyticsEvent event = new AnalyticsEvent();
-        event.setEventId(message.eventId());
-        event.setAdvertisementId(message.advertisementId());
-        event.setEventType(message.eventType());
-        event.setVisitorKeyHash(message.visitorKeyHash());
-        event.setSessionId(message.sessionId());
-        event.setOccurredAt(message.occurredAt());
-        event.setReceivedAt(Instant.now());
-        event.setDurationSeconds(message.durationSeconds());
-
         try {
-            eventRepository.saveAndFlush(event);
+            int claimed = entityManager.createNativeQuery("""
+                    INSERT INTO analytics_processed_event_ids(event_id)
+                    VALUES (:eventId)
+                    ON CONFLICT (event_id) DO NOTHING
+                    """)
+                    .setParameter("eventId", message.eventId())
+                    .executeUpdate();
+            if (claimed == 0) {
+                duplicates.increment();
+                log.info("Duplicate analytics event ignored eventId={} advertisementId={} eventType={}",
+                        message.eventId(), message.advertisementId(), message.eventType());
+                return;
+            }
+
             LocalDate date = message.occurredAt().atZone(ZoneOffset.UTC).toLocalDate();
 
             if (message.eventType() == AnalyticsEventType.ADVERTISEMENT_VIEWED) {

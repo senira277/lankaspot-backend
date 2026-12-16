@@ -66,6 +66,7 @@ public class PayhereNotifyService {
     private final AdvertiserService advertiserService;
     private final EmailSendingProducer emailSendingProducer;
     private final TopAdService topAdService;
+    private final FeaturedAdService featuredAdService;
 
     @Value("${lankaspot.frontend.base-url}")
     private String baseUrl;
@@ -319,6 +320,10 @@ public class PayhereNotifyService {
             if (tiers.stream().anyMatch(t -> t.getName().equalsIgnoreCase("TOP_AD"))) {
                 topAdService.createLiveTopAd(ad);
             }
+            tiers.stream()
+                    .filter(FeaturedAdService::isFeaturedTier)
+                    .findFirst()
+                    .ifPresent(tier -> featuredAdService.activateForPurchase(ad, quote, tier));
 
             quote.completeStep(5);
             // Add to the reviewer queue for manual approval
