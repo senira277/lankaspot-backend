@@ -31,7 +31,8 @@ public class SecurityConfig {
                                 "/api/v1/consent/**",
                                 "/api/v1/record/*/analytics/view",
                                 "/api/v1/record/*/analytics/engagement/**",
-                                "/api/v1/record/*/analytics/contact-retrieved/**"
+                                "/api/v1/record/*/analytics/contact-retrieved/**",
+                                "/api/v1/homePage/**"
                         ).permitAll()
                         .anyRequest().authenticated()
                 )
