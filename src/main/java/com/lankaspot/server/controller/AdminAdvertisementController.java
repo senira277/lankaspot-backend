@@ -2,6 +2,7 @@ package com.lankaspot.server.controller;
 
 import com.lankaspot.server.dto.admin.GetCustomerByEmailResponseData;
 import com.lankaspot.server.dto.admin.SaveAdminPropertyInfoRequest;
+import com.lankaspot.server.dto.admin.payment.CheckoutRequest;
 import com.lankaspot.server.dto.admin.quote.GetAdminQuoteWithMediaResponseData;
 import com.lankaspot.server.dto.admin.quote.GetAdminResumeQuoteResponseData;
 import com.lankaspot.server.dto.advertiser.advertisement.GetAdvertisementDTOWithReviewerComment;
@@ -9,7 +10,8 @@ import com.lankaspot.server.dto.advertiser.advertisement.GetAllAdvertisementSumm
 import com.lankaspot.server.dto.advertiser.discount.ValidateDiscountCodeRequest;
 import com.lankaspot.server.dto.advertiser.discount.ValidateDiscountCodeResponseData;
 import com.lankaspot.server.dto.advertiser.payment.PayhereCheckoutRequest;
-import com.lankaspot.server.dto.advertiser.payment.PayhereCheckoutResponseData;
+import com.lankaspot.server.dto.admin.payment.AdminBankTransferPaymentResponseData;
+import com.lankaspot.server.dto.admin.payment.AdminPaymentReceiptUploadRequest;
 import com.lankaspot.server.dto.advertiser.retrieve.GetCurrentAdvertiserContact;
 import com.lankaspot.server.dto.advertiser.retrieve.GetQuoteWithMediaResponseData;
 import com.lankaspot.server.dto.advertiser.retrieve.GetResumeQuoteResponseData;
@@ -119,13 +121,22 @@ public class AdminAdvertisementController {
     }
 
     @PostMapping("/register-payment")
-    public ResponseEntity<LankaspotResponse<PayhereCheckoutResponseData>> registerPayment(@Valid @RequestBody PayhereCheckoutRequest request, Authentication authentication) {
+    public ResponseEntity<LankaspotResponse<AdminBankTransferPaymentResponseData>> registerPayment(@Valid @RequestBody CheckoutRequest request, Authentication authentication) {
         return ResponseEntity.ok(adminCreateFlowService.registerPayment(request, authentication));
     }
 
     @GetMapping("/check-payment-status/{orderId}")
     public ResponseEntity<LankaspotResponse<Boolean>> checkPaymentStatus(@PathVariable String orderId, Authentication authentication) {
         return ResponseEntity.ok(adminCreateFlowService.checkPaymentStatus(orderId, authentication));
+    }
+
+    @PostMapping(value = "/payment/{orderId}/receipt", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<LankaspotResponse<AdminBankTransferPaymentResponseData>> uploadPaymentReceipt(
+            @PathVariable String orderId,
+            @Valid @ModelAttribute AdminPaymentReceiptUploadRequest request,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(adminCreateFlowService.uploadPaymentReceipt(orderId, request.getPaidAmount(), request.getReceipt(), authentication));
     }
 
     @GetMapping("/get-all-advertisements")

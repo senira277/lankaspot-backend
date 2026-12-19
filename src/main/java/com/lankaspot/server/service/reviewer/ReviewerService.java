@@ -178,6 +178,13 @@ public class ReviewerService {
                     quoteTier.setActiveAt(LocalDateTime.now());
                     adQuoteTierRepository.save(quoteTier);
                 });
+                    //set approveed_at and published_at & approved_by for policy
+                adPolicy.setApprovedAt(LocalDateTime.now());
+                adPolicy.setPublishedAt(LocalDateTime.now());
+                adPolicy.setApprovedBy(userRepository.findByKeycloakUserId(authentication.getName())
+                        .orElseThrow(() -> new RuntimeException("Reviewer not found")));
+
+                adPolicyRepository.save(adPolicy);
 
                 // if TOP_AD anyMatch, create a LiveTopAd record for the advertisement
                 boolean isTopAd = quoteTiers.stream()

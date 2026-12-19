@@ -55,6 +55,21 @@ public class Payment {
     @Column(name = "provider_reference", length = 255)
     private String providerReference;
 
+    @Column(name = "receipt_public_id", length = 255)
+    private String receiptPublicId;
+
+    @Column(name = "receipt_resource_type", length = 20)
+    private String receiptResourceType;
+
+    @Column(name = "receipt_uploaded_at")
+    private LocalDateTime receiptUploadedAt;
+
+    @Column(name = "receipt_uploaded_by", length = 100)
+    private String receiptUploadedBy;
+
+    @Column(name = "receipt_paid_amount", precision = 15, scale = 2)
+    private BigDecimal receiptPaidAmount;
+
     @Column(name = "paid_at")
     private LocalDateTime paidAt;
 

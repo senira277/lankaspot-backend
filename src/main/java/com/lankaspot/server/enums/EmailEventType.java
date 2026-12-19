@@ -2,6 +2,8 @@ package com.lankaspot.server.enums;
 
 public enum EmailEventType {
     ADVERTISEMENT_PURCHASED_SUCCESS,
+    ADVERTISEMENT_CREATED_BY_ADMIN,
     ADVERTISEMENT_PURCHASED_FAILURE,
-    TEST
+    TEST,
+    DUE_FOR_RENEWAL_NOTIFICATION_7_DAYS
 }

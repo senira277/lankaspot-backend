@@ -70,7 +70,7 @@ public class SchedulerOrchestrator {
                     continue;
                 }
                 ZoneId zone = ZoneId.of("Asia/Colombo");
-                ZonedDateTime now = ZonedDateTime.now();
+                ZonedDateTime now = ZonedDateTime.now(zone);
                 ZonedDateTime next = cron.next(now);
 
                 initializeRecord(name, next != null ? next.toInstant() : null);
@@ -81,7 +81,7 @@ public class SchedulerOrchestrator {
                         () -> execute(name, stableDefinition),
                         new CronTrigger(
                                 definition.getCronExpression(),
-                                TimeZone.getTimeZone("Asia/Colombo")
+                                TimeZone.getTimeZone(zone)
                         )
                 );
 

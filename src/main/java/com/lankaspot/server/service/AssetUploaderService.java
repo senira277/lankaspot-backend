@@ -4,6 +4,7 @@ package com.lankaspot.server.service;
 import com.cloudinary.Cloudinary;
 import com.cloudinary.utils.ObjectUtils;
 import com.lankaspot.server.dto.advertiser.uploads.UploadedAsset;
+import com.lankaspot.server.dto.admin.payment.StoredPaymentReceipt;
 import com.lankaspot.server.enums.MediaType;
 import com.lankaspot.server.properties.CloudinaryProperties;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
@@ -37,6 +39,28 @@ public class AssetUploaderService {
 
     private final Cloudinary cloudinary;
     private final CloudinaryProperties properties;
+
+    public StoredPaymentReceipt uploadPaymentReceipt(UUID advertiserId, String orderId, MultipartFile file) throws IOException {
+        if (advertiserId == null || orderId == null || orderId.isBlank() || file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("A payment receipt file is required");
+        }
+        String contentType = file.getContentType() == null ? "" : file.getContentType().toLowerCase(Locale.ROOT);
+        boolean pdf = "application/pdf".equals(contentType);
+        boolean image = IMAGE_TYPES.contains(contentType);
+        if (!pdf && !image) {
+            throw new IllegalArgumentException("Receipt must be a PDF, JPEG, PNG, or WebP image");
+        }
+        String resourceType = pdf ? "raw" : "image";
+        Map<?, ?> result = cloudinary.uploader().upload(file.getBytes(), ObjectUtils.asMap(
+                "folder", "lankaspot/payment-receipts/" + advertiserId,
+                "resource_type", resourceType,
+                "type", "authenticated",
+                "public_id", orderId + "-" + UUID.randomUUID(),
+                "overwrite", false,
+                "unique_filename", true
+        ));
+        return new StoredPaymentReceipt((String) result.get("public_id"), resourceType);
+    }
 
     /**
      * Upload multiple images or videos for an advertisement quote.

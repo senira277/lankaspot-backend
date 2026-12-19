@@ -1,6 +1,7 @@
 package com.lankaspot.server.model;
 
 import com.lankaspot.server.enums.PaymentRegistryStatus;
+import com.lankaspot.server.enums.PaymentMethod;
 import jakarta.persistence.*;
 import lombok.Data;
 
@@ -103,6 +104,10 @@ public class PaymentRegistry {
 
     @Column(name = "paid_at")
     private LocalDateTime paidAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_method", length = 30)
+    private PaymentMethod paymentMethod;
 
     /** Set once fulfilment has created the Advertisement, Policy and Payment. Null means not fulfilled yet. */
     @OneToOne(fetch = FetchType.LAZY)

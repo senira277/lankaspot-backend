@@ -55,6 +55,9 @@ public class PayhereCheckoutService {
         List<SupportContact> supportContacts = supportContactRepository.findActiveSupportContacts();
         if(checkPaymentRegistryExistsForQuote(quoteRef, authentication)) {
             throw new PaymentAlreadyCompletedException("You have Already Purchased This Quote. Please contact " + supportContacts.get(0).getPhoneNumber() + " if you have any issues.");
+        } else if (registryRepository.existsByQuoteRefAndPayerIdAndPaymentMethodAndStatus(
+                quoteRef, UUID.fromString(authentication.getName()), PaymentMethod.BANK_TRANSFER, PaymentRegistryStatus.PENDING)) {
+            throw new PaymentAlreadyCompletedException("An admin bank transfer is already registered for this quote.");
         } else if (checkPolicyAlreadyCreated(quoteRef, authentication)) {
             throw new PaymentAlreadyCompletedException("You have Already Created a Policy for This Quote. Please contact " + supportContacts.get(0).getPhoneNumber() + " if you have any issues.");
         }
@@ -151,6 +154,7 @@ public class PayhereCheckoutService {
         registry.setDiscountCode(discountCode);
         registry.setDiscountPercentage(discountPct);
         registry.setDiscountAmount(discountAmount);
+        registry.setPaymentMethod(PaymentMethod.PAYHERE);
         registry.setFinalAmount(finalAmount);
         registry.setCurrency(currency);
         registry.setStatus(PaymentRegistryStatus.PENDING);

@@ -18,6 +18,7 @@ public interface AdQuoteMediaRepository extends JpaRepository<AdQuoteMedia, Long
     // AdQuoteMediaRepository
     List<AdQuoteMedia> findByAdQuoteIdOrderBySortOrderAsc(Long adQuoteId);
     List<AdQuoteMedia> findByAdQuote_IdOrderBySortOrderAscIdAsc(Long quoteId);
+    List<AdQuoteMedia> findByAdQuote_IdAndMediaStatusOrderByIdAsc(Long quoteId, MediaStatus mediaStatus);
     List<AdQuoteMedia> findByAdQuote_IdAndMediaStatusNotOrderBySortOrderAscIdAsc(Long quoteId, MediaStatus mediaStatus);
     List<AdQuoteMedia> findByAdQuote_IdAndReviewerApprovalStatusNotOrderBySortOrderAscIdAsc(
             Long quoteId,

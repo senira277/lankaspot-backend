@@ -38,4 +38,24 @@ public class KafkaTopicConfig {
                 .replicas(1)
                 .build();
     }
+
+    @Bean
+    public NewTopic deleteRemovalRequiredAssetsTopic(
+            @Value("${lankaspot.kafka.topics.delete-removal-required-assets:delete-removal-required-assets}") String topicName
+    ) {
+        return TopicBuilder.name(topicName)
+                .partitions(1)
+                .replicas(1)
+                .build();
+    }
+
+    @Bean
+    public NewTopic dueForRenewalTopic(
+            @Value("${lankaspot.kafka.topics.due-for-renewal:due-for-renewal}") String topicName
+    ) {
+        return TopicBuilder.name(topicName)
+                .partitions(1)
+                .replicas(1)
+                .build();
+    }
 }

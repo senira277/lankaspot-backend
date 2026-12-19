@@ -1,37 +1,32 @@
 package com.lankaspot.server.service.admin;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lankaspot.server.dto.admin.MainTree;
 import com.lankaspot.server.dto.admin.quote.GetAdminQuoteWithMediaResponseData;
-import com.lankaspot.server.dto.location.GeoapifyGeocodingResponse;
 import com.lankaspot.server.enums.CacheInvalidationEventType;
 import com.lankaspot.server.enums.EmailEventType;
 import com.lankaspot.server.event.model.EmailSending.EmailEventBody;
 import com.lankaspot.server.event.model.cacheInvalidation.CacheInvalidationBody;
-import com.lankaspot.server.geocoding.GeocodingClient;
 import com.lankaspot.server.model.AdQuote;
 import com.lankaspot.server.model.Advertisement;
+import com.lankaspot.server.model.LiveAdCard;
 import com.lankaspot.server.repository.AdvertisementRepository;
+import com.lankaspot.server.repository.LiveAdCardRepository;
 import com.lankaspot.server.response.LankaspotResponse;
 import com.lankaspot.server.service.AdvertisementMetadataAggregationService;
 import com.lankaspot.server.service.AdvertisementService;
 import com.lankaspot.server.service.LiveAdCardService;
 import com.lankaspot.server.service.TopAdService;
-import com.lankaspot.server.service.geocoding.GeocodingService;
 import com.lankaspot.server.service.kafka.CacheInvalidationProducer;
 import com.lankaspot.server.service.kafka.EmailSendingProducer;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
-import java.time.Duration;
-import java.util.HashMap;
-import java.util.Locale;
-import java.util.Map;
-import java.util.UUID;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
 
 @Service
 @Slf4j
@@ -45,16 +40,24 @@ public class AdminListingService {
     private final TopAdService topAdService;
     private final AdminCreateFlowService adminCreateFlowService;
     private final AdvertisementMetadataAggregationService advertisementMetadataAggregationService;
+    private final LiveAdCardRepository liveAdCardRepository;
+    private static final DateTimeFormatter EXPIRY_DATE_FORMAT = DateTimeFormatter.ofPattern("dd MMM yyyy");
+
 
     public LankaspotResponse<Void> sendTestEmail() {
-        Map<String, Object> variables = new HashMap<>();
-        variables.put("name", "Test User");
-        variables.put("verificationLink", "https://lankaspot.lk/verify/test-token");
+        // Simulate a live ad card
+        LiveAdCard card = liveAdCardRepository.findByAdvertisementId(UUID.fromString("4ee45f0d-b115-4783-8ecf-b488239eb53f")).orElseThrow(() -> new IllegalArgumentException("LiveAdCard not found for the given advertisementRef"));
+        Map<String, Object> renewalDetails = new LinkedHashMap<>();
+        renewalDetails.put("advertisementTitle", card.getTitle());
+        renewalDetails.put("expirationDate", card.getExpiresAt().format(EXPIRY_DATE_FORMAT));
+
+        Map<String, Object> emailArgs = new LinkedHashMap<>();
+        emailArgs.put("renewal", renewalDetails);
 
         emailSendingProducer.publish(new EmailEventBody(
-                EmailEventType.ADVERTISEMENT_PURCHASED_SUCCESS,
-                UUID.randomUUID(),
-                variables
+                EmailEventType.DUE_FOR_RENEWAL_NOTIFICATION_7_DAYS,
+                UUID.fromString("4ee45f0d-b115-4783-8ecf-b488239eb53f"),
+                emailArgs
         ));
 
         return LankaspotResponse.success(null, "Test email sent successfully");

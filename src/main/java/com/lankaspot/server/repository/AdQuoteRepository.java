@@ -19,6 +19,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 public interface AdQuoteRepository extends JpaRepository<AdQuote, Long> {
+    @Query("select q from AdQuote q where q.id > :lastId order by q.id asc")
+    List<AdQuote> findNextBatchAfterId(@Param("lastId") Long lastId, Pageable pageable);
+
     List<AdQuote> findByAdvertisementRefOrderByVersionAsc(UUID advertisementRef);
     @Query("select q from AdQuote q where not exists " +
             "(select m.id from EntityMapping m where m.quote = q)")

@@ -249,11 +249,8 @@ public class AdvertisementService {
     }
 
     public String getAdvertiserEmailByAdvertisementRef(UUID advertisementRef) {
-        //get Advertisement
-        Advertisement advertisement = advertisementRepository.findByAdvertisementRef(advertisementRef)
+        return advertisementRepository.findAdvertiserEmailByAdvertisementRef(advertisementRef)
                 .orElseThrow(() -> new AdvertisementNotFoundException(advertisementRef.toString()));
-
-        return advertisement.getAdvertiser().getEmail();
     }
 
     public AdQuote getQuoteByAdvertisementRef(UUID advertisementRef) {

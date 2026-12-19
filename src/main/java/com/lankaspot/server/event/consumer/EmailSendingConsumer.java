@@ -1,16 +1,13 @@
 package com.lankaspot.server.event.consumer;
 
 import com.lankaspot.server.event.model.EmailSending.EmailEvent;
-import com.lankaspot.server.model.Invoice;
-import com.lankaspot.server.repository.InvoiceRepository;
+import com.lankaspot.server.enums.EmailEventType;
 import com.lankaspot.server.service.AdvertisementService;
 import com.lankaspot.server.service.email.EmailService;
 import jakarta.mail.MessagingException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
-
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Component
@@ -19,14 +16,14 @@ import java.util.Map;
 public class EmailSendingConsumer {
     private final EmailService emailService;
     private final AdvertisementService advertisementService;
-    private final InvoiceRepository invoiceRepository;
 
     public void consume(EmailEvent event){
         try {
             log.info("consuming Email Sending Event: {}", event);
             emailService.send(
                     advertisementService.getAdvertiserEmailByAdvertisementRef(event.body().advertisementRef()),
-                    "ADVERTISEMENT PurchasedD Successfully",
+//                    "senira277@gmail.com",
+                    resolveSubject(event.body().eventType()),
                     event.body().eventType(),
                     createMap(event)
             );
@@ -38,6 +35,15 @@ public class EmailSendingConsumer {
 
     private Map<String, Object> createMap(EmailEvent event) {
         return event.body().optionalArgs();
+    }
+
+    private String resolveSubject(EmailEventType eventType) {
+        return switch (eventType) {
+            case DUE_FOR_RENEWAL_NOTIFICATION_7_DAYS -> "Your LankaSpot advertisement expires in 7 days";
+            case ADVERTISEMENT_PURCHASED_SUCCESS -> "Your LankaSpot advertisement is purchased successfully";
+            case ADVERTISEMENT_CREATED_BY_ADMIN -> "Payment instructions for your LankaSpot advertisement";
+            default -> "LankaSpot notification";
+        };
     }
 
 

@@ -6,13 +6,14 @@ import com.lankaspot.server.config.KeycloakAdminProperties;
 import com.lankaspot.server.constants.NotificationConstants;
 import com.lankaspot.server.dto.admin.GetCustomerByEmailResponseData;
 import com.lankaspot.server.dto.admin.SaveAdminPropertyInfoRequest;
+import com.lankaspot.server.dto.admin.payment.CheckoutRequest;
 import com.lankaspot.server.dto.admin.quote.GetAdminQuoteWithMediaResponseData;
 import com.lankaspot.server.dto.admin.quote.GetAdminResumeQuoteResponseData;
 import com.lankaspot.server.dto.advertiser.advertisement.*;
 import com.lankaspot.server.dto.advertiser.discount.ValidateDiscountCodeRequest;
 import com.lankaspot.server.dto.advertiser.discount.ValidateDiscountCodeResponseData;
 import com.lankaspot.server.dto.advertiser.payment.PayhereCheckoutRequest;
-import com.lankaspot.server.dto.advertiser.payment.PayhereCheckoutResponseData;
+import com.lankaspot.server.dto.admin.payment.AdminBankTransferPaymentResponseData;
 import com.lankaspot.server.dto.advertiser.retrieve.*;
 import com.lankaspot.server.dto.advertiser.review.GetReviewQuoteByUserResponseData;
 import com.lankaspot.server.dto.advertiser.review.ReviewQuoteByUserRequestDTO;
@@ -26,7 +27,6 @@ import com.lankaspot.server.dto.common.MediaDefDTO;
 import com.lankaspot.server.dto.common.QuoteDTO;
 import com.lankaspot.server.event.model.notification.NotificationEventBody;
 import com.lankaspot.server.service.AdvertiserService;
-import com.lankaspot.server.service.payment.PayhereCheckoutService;
 import com.lankaspot.server.enums.*;
 import com.lankaspot.server.event.model.cacheInvalidation.CacheInvalidationBody;
 import com.lankaspot.server.exception.*;
@@ -112,7 +112,7 @@ public class AdminCreateFlowService {
     private final RestClientFactory restClientFactory;
     private final KeycloakAdminProperties keycloakAdminProperties;
     private final AdvertiserService advertiserService;
-    private final PayhereCheckoutService payhereCheckoutService;
+    private final AdminBankTransferService adminBankTransferService;
     private final PropertyService propertyService;
 
     @Transactional(readOnly = true)
@@ -570,6 +570,18 @@ public class AdminCreateFlowService {
     public LankaspotResponse<Boolean> checkPaymentStatus(String orderId, Authentication authentication) {
         try {
             validateAdmin(authentication);
+            PaymentRegistry paymentRegistry = paymentRegistryRepository.findByOrderId(orderId)
+                    .orElseThrow(() -> new PaymentRegistryEntryNotFoundException(orderId));
+            if (paymentRegistry.getPaymentMethod() == PaymentMethod.BANK_TRANSFER) {
+                boolean acceptable = adminBankTransferService.checkStatus(orderId, authentication).getData();
+                if (paymentRegistry.getStatus() == PaymentRegistryStatus.SUCCESS) {
+                    UUID advertiserId = adQuoteRepository.findById(paymentRegistry.getQuoteRef())
+                            .map(AdQuote::getAdvertiserId)
+                            .orElseThrow(() -> new QuoteNotFoundException(paymentRegistry.getQuoteRef()));
+                    notificationProducer.publish(new NotificationEventBody(createNotificationFromOrder(orderId, authentication), advertiserId));
+                }
+                return LankaspotResponse.success(acceptable, "Payment status checked successfully");
+            }
             UUID advertiserId = paymentRegistryRepository.findByOrderId(orderId)
                     .map(registry -> adQuoteRepository.findById(registry.getQuoteRef())
                             .map(AdQuote::getAdvertiserId)
@@ -610,9 +622,15 @@ public class AdminCreateFlowService {
     }
 
     @Transactional
-    public LankaspotResponse<PayhereCheckoutResponseData> registerPayment(PayhereCheckoutRequest request, Authentication authentication) {
+    public LankaspotResponse<AdminBankTransferPaymentResponseData> registerPayment(CheckoutRequest request, Authentication authentication) {
         validateAdmin(authentication);
-        return payhereCheckoutService.startCheckout(request, advertiserAuthenticationForQuote(request.quoteRef()));
+        return adminBankTransferService.register(request, authentication);
+    }
+
+    @Transactional
+    public LankaspotResponse<AdminBankTransferPaymentResponseData> uploadPaymentReceipt(String orderId, BigDecimal paidAmount, MultipartFile receipt, Authentication authentication) {
+        validateAdmin(authentication);
+        return adminBankTransferService.uploadReceipt(orderId, paidAmount, receipt, authentication);
     }
 
     public void publishCacheInvalidationToKafka(CacheInvalidationBody body){

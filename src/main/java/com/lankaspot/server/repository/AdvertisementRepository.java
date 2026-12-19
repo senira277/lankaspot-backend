@@ -18,6 +18,9 @@ public interface AdvertisementRepository extends JpaRepository<Advertisement, Lo
 
     Optional<Advertisement> findByAdvertisementRef(UUID advertisementRef);
 
+    @Query("select a.advertiser.email from Advertisement a where a.advertisementRef = :advertisementRef")
+    Optional<String> findAdvertiserEmailByAdvertisementRef(@Param("advertisementRef") UUID advertisementRef);
+
     Page<Advertisement> findByAdvertiser_Id(Long advertiserId, Pageable pageable);
 
     boolean existsByAdvertisementRefAndAdvertiser_Id(

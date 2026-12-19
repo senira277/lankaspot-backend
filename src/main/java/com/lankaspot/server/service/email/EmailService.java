@@ -24,7 +24,7 @@ public class EmailService {
     private final TemplateEngine templateEngine;
     private final JavaMailSender mailSender;
 
-    @Value("${spring.mail.username}")
+    @Value("${spring.mail.sender}")
     private String from;
 
     public String generateBody(EmailEventType emailType, Map<String, Object> variables) {
@@ -60,6 +60,8 @@ public class EmailService {
     private String resolveTemplate(EmailEventType emailType) {
         return switch (emailType) {
             case ADVERTISEMENT_PURCHASED_SUCCESS -> "adPurchaseSuccess";
+            case ADVERTISEMENT_CREATED_BY_ADMIN -> "advertisementCreatedByAdmin";
+            case DUE_FOR_RENEWAL_NOTIFICATION_7_DAYS -> "dueForRenewal7Days";
             case TEST ->  "testEmail";
 
             //default

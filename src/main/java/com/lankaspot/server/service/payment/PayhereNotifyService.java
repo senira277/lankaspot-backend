@@ -254,6 +254,7 @@ public class PayhereNotifyService {
             policy.setSource(AdSource.USER);
             policy.setStatus(AdPolicyStatus.PENDING_REVIEW);
             policy.setAdvertisement(savedAd);
+            policy.setExpiresAt(adExpiry);
             adPolicyRepository.save(policy);
 
             // 3. Quote -> Policy mapping, and close the quote
@@ -293,6 +294,8 @@ public class PayhereNotifyService {
             if (reg.getDiscountCodeId() != null) {
                 discountCodeService.consume(reg.getDiscountCodeId(), reg.getPayerId().toString(), payment);
             }
+
+            //issue invoice and return the email args for the consumer to send the email
             Map<String, Object> emailArgs = issueInvoice(reg, quote, payer, ad, plan, tiers, p.get("payment_id"));
 
             // 5. Link the ledger transaction (posted in handleLedger) to the policy

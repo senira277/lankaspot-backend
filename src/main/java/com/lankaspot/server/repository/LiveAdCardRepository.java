@@ -19,6 +19,17 @@ public interface LiveAdCardRepository extends JpaRepository<LiveAdCard, Long> {
     Optional<LiveAdCard> findByAdvertisementId(UUID advertisementId);
     void deleteByAdvertisementId(UUID advertisementId);
 
+    @Query("""
+        select card from LiveAdCard card
+        where card.expiresAt >= :expiryStart
+          and card.expiresAt < :expiryEnd
+        order by card.id asc
+        """)
+    List<LiveAdCard> findRenewalNotifications(
+            @Param("expiryStart") LocalDateTime expiryStart,
+            @Param("expiryEnd") LocalDateTime expiryEnd
+    );
+
     @Modifying
     @Transactional
     @Query(value = """
